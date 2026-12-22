@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Silent Siren</title>
+  <meta name="description" content="Turns urgent sounds into visual, spoken and vibration alerts. Runs Google's YAMNet neural network entirely in your browser.">
+  <meta name="theme-color" content="#101b2e">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='4' height='4' fill='%23ffe14a'/%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2z' fill='%23205fd6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;900&display=swap">
+  <link rel="stylesheet" href="style.css?v=56c80ab4">
+</head>
+<body>
+  <a class="skip" href="#source">Skip to sound source</a>
+
+  <header class="topbar">
+    <h1><span class="livery" aria-hidden="true"></span>Silent Siren</h1>
+    <button class="btn switch" id="voiceToggle" type="button" role="switch" aria-checked="false">Speak alerts <span id="voiceState" aria-hidden="true">Off</span></button>
+    <p class="model-status" id="modelStatus">Starting</p>
+    <div class="model-progress" id="modelProgress" hidden><span></span></div>
+    <button class="btn" id="modelRetry" type="button" hidden>Retry download</button>
+  </header>
+
+  <section class="alert" id="alert" data-state="idle" aria-label="Alerts">
+    <div class="alert-plate">
+      <span class="alert-badge" id="alertBadge" aria-hidden="true"></span>
+      <div class="alert-text">
+        <strong id="alertTitle">Not listening</strong>
+        <span id="alertDetail">Start the microphone, or play a benchmark clip.</span>
+      </div>
+      <button class="btn alert-dismiss" id="alertDismiss" type="button" hidden>Dismiss</button>
+    </div>
+  </section>
+  <div class="sr-only" id="announcer" role="alert"></div>
+  <div class="sr-only" id="politeStatus" role="status"></div>
+  <p class="notice" id="fileNotice" hidden></p>
+
+  <main>
+    <section class="panel source" id="source" aria-labelledby="sourceTitle">
+      <h2 id="sourceTitle">Sound source</h2>
+      <div class="tabs" role="tablist" aria-label="Sound source">
+        <button role="tab" id="tab-mic" aria-controls="pane-mic" aria-selected="true" type="button">Microphone</button>
+        <button role="tab" id="tab-bench" aria-controls="pane-bench" aria-selected="false" tabindex="-1" type="button">Benchmark clips</button>
+        <button role="tab" id="tab-file" aria-controls="pane-file" aria-selected="false" tabindex="-1" type="button">Your file</button>
+        <button role="tab" id="tab-lab" aria-controls="pane-lab" aria-selected="false" tabindex="-1" type="button">Test lab</button>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-mic" aria-labelledby="tab-mic">
+        <button class="btn primary big" id="micToggle" type="button">Start listening</button>
+        <p class="hint">Audio is analysed on this device. No audio is saved or uploaded.</p>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-bench" aria-labelledby="tab-bench" hidden>
+        <label class="field">Benchmark Dataset Player
+          <select id="benchSelect"></select>
+        </label>
+        <p class="hint">Synthetic 16 kHz clips modelled on UrbanSound8K and ESC-50 categories.</p>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-file" aria-labelledby="tab-file" hidden>
+        <div class="dropzone" id="dropzone">
+          <p>Drop a WAV or MP3 here</p>
+          <button class="btn" id="filePick" type="button">Choose a file</button>
+          <input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
+        </div>
+      </div>
+
+      <div class="pane" role="tabpanel" id="pane-lab" aria-labelledby="tab-lab" hidden>
+        <p class="hint">Live Web Audio synthesis. Each sound plays for eight seconds.</p>
+        <div class="lab-grid" id="labGrid"></div>
+      </div>
+
+      <div class="player" id="player" hidden>
+        <div class="player-head">
+          <strong id="clipName">No clip loaded</strong>
+          <span id="clipTime" class="num">0:00.0 / 0:00.0</span>
+        </div>
+        <div class="scrub">
+          <canvas id="waveform" height="72" aria-hidden="true"></canvas>
+          <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Playback position">
+        </div>
+        <div class="player-actions">
+          <button class="btn primary" id="clipPlay" type="button">Play</button>
+          <button class="btn" id="clipScan" type="button">Scan whole clip</button>
+          <label class="check"><input type="checkbox" id="clipLoop"> Loop</label>
+        </div>
+        <div class="scan" id="scanResult" tabindex="0" role="region" aria-label="Scan results" hidden>
+          <table>
+            <caption id="scanCaption"></caption>
+            <thead><tr><th scope="col">Sound</th><th scope="col">Timeline</th><th scope="col">Peak</th><th scope="col">First heard</th></tr></thead>
+            <tbody id="scanBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <label class="slider" for="volume" id="volumeField" hidden>Speaker volume <output id="volumeOut">50%</output>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="0.5">
+      </label>
+      <p class="error" id="sourceError" role="alert" hidden></p>
+    </section>
+
+    <section class="panel hearing" aria-labelledby="hearingTitle">
+      <h2 id="hearingTitle">Hearing now</h2>
+      <ol class="top5" id="top5"></ol>
+      <div class="faint">
+        <h3>Fainter sounds, less certain</h3>
+        <ul id="faint"></ul>
+        <p class="hint" id="faintHint">Quieter sounds hidden by steady noise, such as birds behind a fountain, appear here.</p>
+      </div>
+      <div class="stability">
+        <div class="stability-head"><span>Confidence stability</span><strong id="stabilityText">Waiting</strong></div>
+        <div class="meter" id="stabilityMeter" role="meter" aria-label="Confidence stability" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+        <p class="hint" id="stabilityHint">Bars show the average of about the last three seconds. The yellow tick is this instant. When a sound ends, its final five stay here.</p>
+      </div>
+    </section>
+
+    <section class="panel senses" aria-labelledby="sensesTitle">
+      <div class="senses-controls">
+        <h2 id="sensesTitle">Voice and touch alerts</h2>
+        <button class="btn repeat" id="repeatLast" type="button">Repeat last alert</button>
+        <label class="check"><input type="checkbox" id="touchToggle"> Vibrate on alerts</label>
+        <p class="hint" id="hapticHint"></p>
+        <label class="slider" for="voiceRate" id="voiceRateField" hidden>Voice speed <output id="voiceRateOut">1.0×</output>
+          <input type="range" id="voiceRate" min="0.6" max="2.5" step="0.1" value="1">
+        </label>
+        <p class="error" id="voiceHint" hidden>This device could not speak the last message, so it went to the screen reader instead. Install a text-to-speech voice in your system settings.</p>
+        <button class="btn quiet" id="testAlert" type="button">Test all alerts</button>
+      </div>
+      <div class="senses-learn">
+        <h3>Learn the vibrations</h3>
+        <p class="hint">Every sound has its own pattern. Urgent ones begin with a very long buzz. Press a sound to feel it.</p>
+        <ul class="touch-list" id="touchList"></ul>
+      </div>
+    </section>
+
+    <section class="panel visuals" aria-labelledby="visualsTitle">
+      <h2 id="visualsTitle">Sound picture</h2>
+      <figure>
+        <figcaption><span>Spectrogram, last <span id="spectroSpan">15</span> seconds</span><span class="readout" id="spectroReadout"></span></figcaption>
+        <div class="plot spectro">
+          <div class="y-axis" id="spectroAxis" aria-hidden="true"></div>
+          <canvas id="spectrogram" role="img" aria-label="Scrolling spectrogram, frequency against time"></canvas>
+        </div>
+        <div class="ramp"><span>−100 dB</span><i aria-hidden="true"></i><span>−15 dB</span></div>
+      </figure>
+      <figure>
+        <figcaption><span>Frequency spectrum with peak hold</span><span class="readout" id="spectrumReadout"></span></figcaption>
+        <div class="plot">
+          <canvas id="spectrum" role="img" aria-label="Live frequency spectrum bar graph"></canvas>
+          <div class="x-axis" id="spectrumAxis" aria-hidden="true"></div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="panel dose" aria-labelledby="doseTitle" id="dose" data-status="none">
+      <h2 id="doseTitle">Noise exposure</h2>
+      <div class="dose-now">
+        <p class="level"><span id="doseLevel" class="num">--</span> <span class="unit" id="doseUnit">dBA, estimated</span></p>
+        <p class="status-chip" id="doseStatus"><span aria-hidden="true"></span><b>No signal</b></p>
+      </div>
+      <p class="dose-note" id="doseNote" hidden>Level of the audio file, not of your room. It does not count towards your dose.</p>
+      <div class="gauge" id="gauge" role="meter" aria-label="Estimated sound level" aria-valuemin="30" aria-valuemax="110" aria-valuenow="30">
+        <div class="gauge-track"><i class="zone safe"></i><i class="zone elevated"></i><i class="zone hazardous"></i><b id="gaugeNeedle"></b></div>
+        <div class="gauge-ticks" aria-hidden="true"><span style="left:0">30</span><span style="left:62.5%">80</span><span style="left:68.75%">85</span><span style="left:100%">110</span></div>
+      </div>
+      <dl class="stats">
+        <div><dt>Noise floor, 60 s</dt><dd id="doseFloor" class="num">--</dd></div>
+        <div><dt>Average, 60 s</dt><dd id="doseLeq" class="num">--</dd></div>
+        <div><dt>Peak</dt><dd id="dosePeak" class="num">--</dd></div>
+        <div><dt>Digital level</dt><dd id="doseDbfs" class="num">--</dd></div>
+        <div><dt>OSHA limit at this level</dt><dd id="doseOsha" class="num">--</dd></div>
+        <div><dt>WHO weekly allowance</dt><dd id="doseWho" class="num">--</dd></div>
+        <div><dt>OSHA daily dose used</dt><dd id="doseOshaPct" class="num">0%</dd></div>
+        <div><dt>WHO weekly dose used</dt><dd id="doseWhoPct" class="num">0%</dd></div>
+      </dl>
+      <p class="hint">Dose counts microphone time only.</p>
+      <label class="slider" for="calibration">Calibration: 0 dBFS equals <output id="calOut">110 dB</output>
+        <input type="range" id="calibration" min="80" max="140" step="1" value="110">
+      </label>
+      <button class="btn quiet" id="doseReset" type="button">Reset exposure</button>
+    </section>
+
+    <section class="panel watch" aria-labelledby="watchTitle">
+      <h2 id="watchTitle">Alert watchlist</h2>
+      <div class="presets" id="presets" role="group" aria-label="Watchlist presets"></div>
+      <label class="check" id="keepEmergencyField"><input type="checkbox" id="keepEmergency" checked> Keep emergency sounds on with every preset</label>
+      <ul class="watch-items" id="watchItems"></ul>
+      <label class="slider" for="threshold">Alert threshold <output id="thresholdOut">30%</output>
+        <input type="range" id="threshold" min="0.1" max="0.8" step="0.01" value="0.3">
+      </label>
+      <p class="hint" id="thresholdHint"></p>
+    </section>
+
+    <section class="panel personal" aria-labelledby="personalTitle">
+      <h2 id="personalTitle">Your own sounds</h2>
+      <p class="hint">Teach Silent Siren your buzzer, kettle or ringtone with one two-second recording. It records from the source that is running, or starts the microphone.</p>
+      <form id="personalForm" autocomplete="off">
+        <label class="field">Name
+          <input type="text" id="personalName" maxlength="40" placeholder="Front door buzzer" required>
+        </label>
+        <fieldset class="badges"><legend>Alert badge</legend><div id="badgeChoices"></div></fieldset>
+        <label class="field">Priority
+          <select id="personalSeverity"><option value="notice">Notice</option><option value="urgent">Urgent</option></select>
+        </label>
+        <button class="btn primary" id="personalRecord" type="submit">Record 2 seconds</button>
+        <p class="record-status" id="personalStatus" role="status"></p>
+        <div class="meter" id="recordProgress" aria-hidden="true" hidden><span></span></div>
+      </form>
+      <ul class="personal-list" id="personalList"></ul>
+    </section>
+
+    <section class="panel directory" aria-labelledby="directoryTitle">
+      <h2 id="directoryTitle">All 521 AudioSet classes</h2>
+      <label class="field">Search
+        <input type="search" id="classSearch" placeholder="Try glass, bird, or 393">
+      </label>
+      <p class="hint" id="classCount" role="status"></p>
+      <ul class="class-list" id="classList" tabindex="0" aria-label="AudioSet classes"></ul>
+    </section>
+
+    <section class="panel log" id="report" aria-labelledby="logTitle">
+      <h2 id="logTitle">Incident log</h2>
+      <div class="print-only" id="printSummary"></div>
+      <div class="log-tools">
+        <label class="field">Filter
+          <input type="search" id="logSearch" placeholder="Sound name">
+        </label>
+        <label class="field">Priority
+          <select id="logPriority"><option value="">All</option><option value="urgent">Urgent</option><option value="notice">Notice</option></select>
+        </label>
+        <label class="field">Source
+          <select id="logSource"><option value="">All</option><option value="mic">Microphone</option><option value="clip">Clip</option><option value="lab">Test lab</option></select>
+        </label>
+        <div class="log-buttons">
+          <button class="btn" id="exportJson" type="button">Export JSON</button>
+          <button class="btn" id="exportCsv" type="button">Export CSV</button>
+          <button class="btn" id="printReport" type="button">Print incident report</button>
+          <button class="btn quiet" id="clearLog" type="button">Clear log</button>
+        </div>
+      </div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Incident table">
+        <table>
+          <thead><tr>
+            <th scope="col">Started</th><th scope="col">Sound</th><th scope="col">Priority</th><th scope="col">Duration</th>
+            <th scope="col">Peak</th><th scope="col">Average</th><th scope="col">Stability</th><th scope="col">Est. dBA</th><th scope="col">Source</th>
+          </tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="logCount"></p>
+    </section>
+  </main>
+
+  <footer>
+    <p><strong>Not a safety device.</strong> Silent Siren can miss sounds or mislabel them. Keep certified smoke alarms and alerting equipment in place.</p>
+    <p>Classifier: YAMNet by Google, trained on AudioSet. Sound levels are estimates until you calibrate against a sound level meter.</p>
+  </footer>
+
+  <noscript>Silent Siren needs JavaScript to analyse sound.</noscript>
+  <script src="dsp.js?v=8e9b4384"></script>
+  <script src="app.js?v=8d0d0311"></script>
+</body>
+</html>
