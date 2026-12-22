@@ -2,7 +2,7 @@
 
 **Real-time browser acoustic intelligence that turns urgent sounds into visual, spoken, and haptic alerts.** Powered by Google's **YAMNet** neural network (`TensorFlow.js`) across **521 AudioSet classes**—running 100% client-side with zero servers and complete audio privacy.
 
-**[Open Live Demo](https://mh-piya.github.io/silent-siren/)**
+**[Open Live](https://mh-piya.github.io/silent-siren/)**
 
 > **Note:** Built as an assistive and signal-processing showcase—always keep certified smoke alarms and safety equipment in place.
 
@@ -24,11 +24,4 @@
 
 ## Benchmark Clips (`samples/`)
 
-Includes six synthetic `16 kHz` test clips modeled on **UrbanSound8K** and **ESC-50** categories (`ambulance_siren`, `smoke_alarm`, `glass_shatter`, `dense_traffic_horns`, `dog_bark`, and `monsoon_thunder`) so visitors can test real inference in one click without a microphone.
-
-## Run Locally
-
-Serve the folder over `localhost` (required by browsers for microphone and `fetch` APIs):
-
-```bash
-python -m http.server 8000
+Includes six `16 kHz` test clips modeled on **UrbanSound8K** and **ESC-50** categories (`ambulance_siren`, `smoke_alarm`, `glass_shatter`, `dense_traffic_horns`, `dog_bark`, and `monsoon_thunder`) so visitors can test real neural inference in one click without a microphone.
